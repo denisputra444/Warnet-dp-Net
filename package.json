@@ -1,0 +1,12 @@
+{
+  "name": "denskieproject",
+  "version": "2.0.0",
+  "description": "dp-Net (Warnet Denis Putra) Fullstack Web Application",
+  "main": "server-backend-utama.js",
+  "scripts": {
+    "start": "node server-backend-utama.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

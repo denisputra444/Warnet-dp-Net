@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>dp-Net | Warnet tercanggih di Tangsel</title>
+  <meta name="description" content="dp-Net (Warnet Denis Putra) Pamulang. Booking PC real-time, paket reguler dan VIP, kantin antar ke meja, dan pembayaran QRIS All Payment &amp; DANA.">
+  <link rel="icon" type="image/png" href="images/logo-warnet-dpnet.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tampilan-desain-frontend.css?v=20261203v5">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Langsung ke konten utama</a>
+
+  <!-- Header & Adaptive Navbar -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="#beranda" class="brand-wordmark" data-nav="beranda" aria-label="dp-Net Beranda">
+        <span class="brand-logo-box">
+          <img src="images/logo-warnet-dpnet.png" alt="Logo dp-Net" width="44" height="44">
+        </span>
+        <span class="brand-text">
+          <strong id="brand-site-name">dp-Net</strong>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="Navigasi utama" id="main-nav">
+        <ul class="nav-list" id="nav-links-list">
+          <li><a href="#beranda" class="nav-link is-active" data-nav="beranda">Beranda</a></li>
+          <li><a href="#seats" class="nav-link" data-nav="seats" id="nav-seat-label">PC &amp; Seat</a></li>
+          <li><a href="#paket" class="nav-link" data-nav="paket">Paket</a></li>
+          <li><a href="#menu" class="nav-link" data-nav="menu">Menu</a></li>
+          <li><a href="#member" class="nav-link" data-nav="member" id="nav-member-label">Member</a></li>
+          <li id="nav-about-item"><a href="#tentang" class="nav-link" data-nav="tentang">Tentang Kami</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions" id="header-actions">
+        <button type="button" class="btn btn-icon-label btn-cart-trigger" id="btn-open-cart" aria-label="Buka keranjang kantin">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M6 6h15l-1.5 9h-12z"></path>
+            <circle cx="9" cy="20" r="1.5"></circle>
+            <circle cx="18" cy="20" r="1.5"></circle>
+            <path d="M6 6L5 3H2"></path>
+          </svg>
+          <span class="cart-text">Keranjang</span>
+          <span class="cart-count" id="header-cart-count">0</span>
+        </button>
+
+        <div class="auth-actions" id="public-auth-actions">
+          <button type="button" class="btn btn-ghost" id="btn-open-login">Masuk</button>
+          <span class="auth-divider" aria-hidden="true">|</span>
+          <button type="button" class="btn btn-primary" id="btn-open-register">Daftar</button>
+        </div>
+
+        <div class="user-actions is-hidden" id="logged-in-actions">
+          <button type="button" class="btn btn-profile-chip" id="btn-open-dashboard" aria-label="Buka dashboard akun">
+            <span class="profile-avatar" id="header-user-avatar" aria-hidden="true">D</span>
+            <span class="profile-name" id="header-user-name">Akun</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-outline mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-nav-drawer">
+          <span>Menu</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer is-hidden" id="mobile-nav-drawer" aria-label="Menu navigasi seluler">
+      <div class="container mobile-drawer-inner">
+        <a href="#beranda" class="mobile-nav-link" data-nav="beranda">Beranda</a>
+        <a href="#seats" class="mobile-nav-link" data-nav="seats">PC &amp; Seat</a>
+        <a href="#paket" class="mobile-nav-link" data-nav="paket">Paket Gaming</a>
+        <a href="#menu" class="mobile-nav-link" data-nav="menu">Menu Kantin</a>
+        <a href="#member" class="mobile-nav-link" data-nav="member">Akun Member</a>
+        <a href="#tentang" class="mobile-nav-link" data-nav="tentang">Tentang &amp; Kontak</a>
+        <div class="mobile-drawer-auth" id="mobile-drawer-auth"></div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="system-banner is-hidden" id="system-status-banner" role="status" aria-live="polite"></div>
+
+    <!-- ==================== PUBLIC WEBSITE VIEW ==================== -->
+    <div id="view-public" class="app-view">
+
+      <!-- 1. BERANDA -->
+      <section class="hero-section" id="beranda" aria-labelledby="hero-heading">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="hero-location-fact">dp-Net | Jl. Garuda No.1757 <span id="hero-hours-text">08:00 - 11:00 WIB</span></p>
+            <h1 id="hero-heading">Warnet tercanggih di Tangsel</h1>
+            <p class="hero-lead">Login sebagai member untuk booking PC Reguler atau VIP.</p>
+            <div class="hero-cta-row">
+              <a href="#seats" class="btn btn-primary btn-lg" data-nav="seats">Pilih PC &amp; Booking</a>
+              <a href="#paket" class="btn btn-outline btn-lg" data-nav="paket">Lihat Paket</a>
+            </div>
+            <div class="hero-live-strip" id="hero-live-strip" aria-label="Ketersediaan PC saat ini">
+              <div class="live-stat">
+                <span class="live-stat-num mono" id="stat-available-count">-</span>
+                <span class="live-stat-label">Tersedia</span>
+              </div>
+              <div class="live-stat">
+                <span class="live-stat-num mono" id="stat-occupied-count">-</span>
+                <span class="live-stat-label">Dipakai</span>
+              </div>
+              <div class="live-stat">
+                <span class="live-stat-num mono" id="stat-booked-count">-</span>
+                <span class="live-stat-label">Dibooking</span>
+              </div>
+              <div class="live-stat">
+                <span class="live-stat-num mono" id="stat-total-count">-</span>
+                <span class="live-stat-label">Total PC</span>
+              </div>
+            </div>
+          </div>
+          <div class="hero-media">
+            <div class="hero-photo-frame portrait-frame">
+              <img src="images/foto-interior-warnet.jpg?v=20261203v5" alt="Interior ruang gaming dp-Net Warnet Denis Putra Pamulang" width="224" height="298" fetchpriority="high">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Promo Strip -->
+      <section class="promo-band" aria-labelledby="promo-heading">
+        <div class="container">
+          <div class="promo-header-row">
+            <h2 id="promo-heading">Promo Aktif</h2>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-quick-book-hero">Booking Cepat</button>
+          </div>
+          <div class="promo-compact-grid" id="active-promos-container"></div>
+        </div>
+      </section>
+
+      <!-- 2. PC & SEAT LIVE FLOOR MAP -->
+      <section class="section-block section-surface" id="seats" aria-labelledby="seats-heading">
+        <div class="container">
+          <div class="section-head-split">
+            <div>
+              <h2 id="seats-heading">PC</h2>
+              <p class="section-sub">Login akun Member dp-Net untuk memilih kursi dan langsung booking.</p>
+            </div>
+            <div class="seat-toolbar-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-autosync" aria-pressed="true">Auto-Sync: Aktif</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-seats">Segarkan</button>
+            </div>
+          </div>
+
+          <div class="seat-controls-bar">
+            <div class="filter-group" role="group" aria-label="Filter status PC">
+              <button type="button" class="filter-btn is-active" data-seat-filter="ALL">Semua</button>
+              <button type="button" class="filter-btn" data-seat-filter="Available">Available</button>
+              <button type="button" class="filter-btn" data-seat-filter="Occupied">Occupied</button>
+              <button type="button" class="filter-btn" data-seat-filter="Booking">Booking</button>
+              <button type="button" class="filter-btn" data-seat-filter="Gangguan">Gangguan</button>
+            </div>
+            <div class="search-inline">
+              <label for="seat-search-input" class="sr-only">Cari PC, pemain, atau game</label>
+              <input type="search" id="seat-search-input" class="input-field" placeholder="Cari PC, pemain, game...">
+            </div>
+          </div>
+
+          <div id="seats-grid-container" class="seats-zones-wrapper" aria-live="polite">
+            <div class="ui-state-box">Memuat data PC...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. PAKET GAMING & DURASI (Reguler, VIP, Hemat) -->
+      <section class="section-block" id="paket" aria-labelledby="paket-heading">
+        <div class="container">
+          <div class="section-head-split">
+            <div>
+              <h2 id="paket-heading">Paket Gaming &amp; Durasi</h2>
+              <p class="section-sub">Tarif transparan tanpa biaya tersembunyi. Login akun member untuk membeli dan mengaktifkan paket.</p>
+            </div>
+            <div id="active-user-package-banner" class="active-package-chip is-hidden"></div>
+          </div>
+
+          <div class="packages-editorial-layout" id="packages-container">
+            <div class="ui-state-box">Memuat daftar paket...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. MENU KANTIN ONLINE -->
+      <section class="section-block section-surface" id="menu" aria-labelledby="menu-heading">
+        <div class="container">
+          <div class="section-head-split">
+            <div>
+              <h2 id="menu-heading">Menu Makanan & Minuman</h2>
+              <p class="section-sub">Pesan makanan dan minuman langsung dari meja, kru dp-Net antar ke nomor PC Anda.</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-menu-open-cart">
+              Keranjang (<span id="menu-cart-count">0</span>)
+            </button>
+          </div>
+
+          <div class="menu-controls-bar">
+            <div class="filter-group" role="group" aria-label="Kategori menu" id="menu-category-filters">
+              <button type="button" class="filter-btn is-active" data-menu-cat="ALL">Semua</button>
+              <button type="button" class="filter-btn" data-menu-cat="Minuman">Minuman</button>
+              <button type="button" class="filter-btn" data-menu-cat="Makanan">Makanan</button>
+              <button type="button" class="filter-btn" data-menu-cat="Snack">Snack</button>
+              <button type="button" class="filter-btn" data-menu-cat="Paket Combo">Combo</button>
+            </div>
+            <div class="search-inline">
+              <label for="menu-search-input" class="sr-only">Cari menu</label>
+              <input type="search" id="menu-search-input" class="input-field" placeholder="Cari menu...">
+            </div>
+          </div>
+
+          <div class="menu-grid" id="menu-grid-container">
+            <div class="ui-state-box">Memuat menu...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. AKUN MEMBER dp-Net (Wajib Login, Satu Level Member) -->
+      <section class="section-block" id="member" aria-labelledby="member-heading">
+        <div class="container">
+          <div class="member-unified-box">
+            <div>
+              <h2 id="member-heading">Belom ada akun member?</h2>
+              <h3 id="member-heading">Buruan join free loh</h3>
+              <p class="section-sub" style="margin-top:10px;">Setiap pengunjung wajib login akun member sebelum booking PC, membeli paket durasi, atau memesan kantin.</p>
+              <div class="btn-row" style="margin-top:22px;">
+                <button type="button" class="btn btn-primary btn-lg" id="btn-member-cta">Daftar Member Gratis</button>
+                <button type="button" class="btn btn-outline btn-lg" id="btn-member-topup">Top-Up dp-Net Wallet</button>
+              </div>
+            </div>
+            <div class="member-perks-grid">
+              <div class="member-perk-item">
+                <strong>Akses Booking Real-Time</strong>
+                <span>Pilih unit PC Reguler atau Gaming VIP langsung dari HP maupun komputer.</span>
+              </div>
+              <div class="member-perk-item">
+                <strong>Simpan Jam Paket Aktif</strong>
+                <span>Beli Paket Hemat atau VIP dan pakai sisa jamnya kapan saja saat booking.</span>
+              </div>
+              <div class="member-perk-item">
+                <strong>Saldo dp-Net Wallet</strong>
+                <span>Top-up via QRIS All Payment atau DANA agar checkout tanpa antre.</span>
+              </div>
+              <div class="member-perk-item">
+                <strong>Poin &amp; Riwayat Lengkap</strong>
+                <span>Setiap transaksi lunas mencatat struk digital dan mengumpulkan poin member.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. TENTANG dp-Net, KONTAK & SOSIAL MEDIA -->
+      <section class="section-block section-surface" id="tentang" aria-labelledby="about-heading">
+        <div class="container about-contact-grid">
+          <div class="about-col">
+            <h2 id="about-heading">Tentang</h2>
+            <div class="about-facts-list">
+              <div class="about-fact-row">
+                <span class="about-fact-label">Jam Operasional</span>
+                <strong class="about-fact-value" id="about-hours-value">08:00 - 11:00 WIB</strong>
+              </div>
+              <div class="about-fact-row">
+                <span class="about-fact-label">Lokasi</span>
+                <strong class="about-fact-value" id="about-address-value">Jl. Garuda No.1757, RT.5/RW.17, Serua, Kec. Ciputat, Kota Tangerang Selatan, Banten 15414</strong>
+              </div>
+              <div class="about-fact-row">
+                <span class="about-fact-label">Fasilitas</span>
+                <span class="about-fact-value">PC Reguler 165Hz &amp; Gaming VIP 240Hz, Full AC, Internet Fiber, Kantin Antar ke Meja, QRIS All Payment.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="contact-col" id="kontak">
+            <h3>Kontak &amp; Sosial Media</h3>
+            <div class="contact-channel-list" style="margin-top:16px;">
+              <a href="tel:08889209319" class="contact-channel-card" id="contact-phone-link">
+                <span class="channel-logo channel-logo-phone" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.37 1.9.72 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.35 1.85.6 2.81.72A2 2 0 0 1 22 16.92z"></path>
+                  </svg>
+                </span>
+                <span class="channel-info">
+                  <span class="channel-title">Telepon / DANA</span>
+                  <strong class="channel-value mono" id="contact-phone-text">08889209319</strong>
+                </span>
+              </a>
+
+              <a href="https://wa.me/628889209319?text=Halo%20Admin%20dp-Net%20%28Warnet%20Denis%20Putra%29%2C%20saya%20ingin%20booking%20PC%20atau%20main%20hari%20ini.%20Apakah%20ada%20seat%20tersedia%3F" target="_blank" rel="noopener noreferrer" class="contact-channel-card" id="contact-wa-link">
+                <span class="channel-logo channel-logo-wa" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 32 32" fill="currentColor">
+                    <path d="M16.01 3C8.83 3 3 8.82 3 16c0 2.53.73 4.9 1.99 6.91L3.3 29l6.26-1.64A12.94 12.94 0 0 0 16.01 29C23.18 29 29 23.18 29 16S23.18 3 16.01 3zm7.58 18.23c-.32.9-1.88 1.72-2.6 1.83-.68.1-1.54.15-2.49-.16-.58-.19-1.32-.43-2.27-.84-4-1.73-6.61-5.78-6.81-6.05-.2-.27-1.63-2.17-1.63-4.14 0-1.97 1.03-2.94 1.4-3.34.37-.4.8-.5 1.07-.5.27 0 .53 0 .77.01.25.01.58-.09.9.69.33.8 1.13 2.77 1.23 2.97.1.2.17.43.03.7-.13.27-.2.43-.4.67-.2.23-.42.52-.6.7-.2.2-.41.42-.18.82.23.4 1.04 1.72 2.24 2.78 1.54 1.37 2.84 1.8 3.24 2 .4.2.63.17.87-.1.23-.27 1-1.17 1.27-1.57.27-.4.53-.33.9-.2.37.13 2.33 1.1 2.73 1.3.4.2.67.3.77.47.1.17.1.97-.22 1.87z"/>
+                  </svg>
+                </span>
+                <span class="channel-info">
+                  <span class="channel-title">Chat WhatsApp (Booking)</span>
+                  <strong class="channel-value mono" id="contact-wa-text">08889209319</strong>
+                </span>
+              </a>
+
+              <a href="https://maps.app.goo.gl/Hopw4gvVcw8jb64x8" target="_blank" rel="noopener noreferrer" class="contact-channel-card" id="contact-maps-link">
+                <span class="channel-logo channel-logo-maps" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335"/>
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 1.74.5 3.37 1.41 4.84L12 9V2z" fill="#4285F4"/>
+                    <path d="M12 9l-5.59 4.84C7.79 16.05 9.88 18.82 12 22V9z" fill="#34A853"/>
+                    <path d="M12 9v13c2.12-3.18 4.21-5.95 5.59-8.16L12 9z" fill="#FBBC05"/>
+                    <circle cx="12" cy="9" r="2.75" fill="#FFFFFF"/>
+                  </svg>
+                </span>
+                <span class="channel-info">
+                  <span class="channel-title">Google Maps</span>
+                  <strong class="channel-value">Jl. Garuda No.1757</strong>
+                </span>
+              </a>
+
+              <div class="social-row">
+                <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="contact-channel-card" id="contact-ig-link">
+                  <span class="channel-logo channel-logo-ig" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                      <rect x="2.5" y="2.5" width="19" height="19" rx="5" stroke="currentColor" stroke-width="2"/>
+                      <circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="2"/>
+                      <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/>
+                    </svg>
+                  </span>
+                  <span class="channel-info">
+                    <span class="channel-title">Instagram</span>
+                    <strong class="channel-value" id="contact-ig-text">@dpnet.official</strong>
+                  </span>
+                </a>
+
+                <a href="https://www.tiktok.com/" target="_blank" rel="noopener noreferrer" class="contact-channel-card" id="contact-tt-link">
+                  <span class="channel-logo channel-logo-tt" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48z"/>
+                    </svg>
+                  </span>
+                  <span class="channel-info">
+                    <span class="channel-title">TikTok</span>
+                    <strong class="channel-value" id="contact-tt-text">@dpnet.warnet</strong>
+                  </span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== CUSTOMER DASHBOARD VIEW ==================== -->
+    <section id="view-customer" class="app-view dashboard-shell is-hidden" aria-label="Dashboard Member dp-Net">
+      <div class="container dashboard-container">
+        <aside class="dashboard-sidebar" id="customer-sidebar" aria-label="Menu akun member">
+          <div class="sidebar-user-card">
+            <span class="profile-avatar profile-avatar-lg" id="cust-sidebar-avatar" aria-hidden="true">D</span>
+            <div>
+              <strong id="cust-sidebar-name">Member</strong>
+              <span class="member-badge">Member dp-Net</span>
+            </div>
+          </div>
+
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Aktivitas</span>
+            <button type="button" class="sidebar-link is-active" data-cust-tab="overview">Dashboard</button>
+            <button type="button" class="sidebar-link" data-cust-tab="bookings">My Booking</button>
+            <button type="button" class="sidebar-link" data-cust-tab="orders">My Orders</button>
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Member &amp; Saldo</span>
+            <button type="button" class="sidebar-link" data-cust-tab="wallet">My Wallet</button>
+            <button type="button" class="sidebar-link" data-cust-tab="transactions">Transaction History</button>
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Akun</span>
+            <button type="button" class="sidebar-link" data-cust-tab="profile">Profile</button>
+            <button type="button" class="sidebar-link sidebar-link-back" id="btn-cust-back-public">Kembali ke Beranda</button>
+            <button type="button" class="sidebar-link sidebar-link-danger" id="btn-cust-logout">Logout</button>
+          </div>
+        </aside>
+
+        <div class="dashboard-main">
+          <div class="dashboard-mobile-bar">
+            <strong id="cust-current-tab-title">Dashboard</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-cust-mobile-menu" aria-expanded="false">Menu Akun</button>
+          </div>
+          <div id="customer-tab-content" class="dashboard-panel-content" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Concise Footer with Original Copyright Notice -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>dp-Net</strong>
+        <p id="footer-address-text">Jl. Garuda No.1757, RT.5/RW.17, Serua, Kec. Ciputat, Kota Tangerang Selatan, Banten 15414</p>
+        <p class="footer-hours"><span id="footer-hours-text">08:00 - 11:00 WIB</span> | Telp/WA: <a href="tel:08889209319" id="footer-phone-link">08889209319</a></p>
+        <p class="footer-copy">&copy; 2026 dp-Net. Seluruh desain, logo, dan sistem aplikasi dilindungi hak cipta.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" id="footer-ig-link">Instagram</a>
+        <a href="https://www.tiktok.com/" target="_blank" rel="noopener noreferrer" id="footer-tt-link">TikTok</a>
+        <a href="https://maps.app.goo.gl/Hopw4gvVcw8jb64x8" target="_blank" rel="noopener noreferrer" id="footer-maps-link">Google Maps</a>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-open-terms">Ketentuan &amp; Hak Cipta</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="mobile-bottom-nav" aria-label="Navigasi cepat seluler">
+    <a href="#beranda" class="bottom-nav-item is-active" data-nav="beranda">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path></svg>
+      <span>Beranda</span>
+    </a>
+    <a href="#seats" class="bottom-nav-item" data-nav="seats">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+      <span>Seat</span>
+    </a>
+    <a href="#paket" class="bottom-nav-item" data-nav="paket">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+      <span>Paket</span>
+    </a>
+    <a href="#menu" class="bottom-nav-item" data-nav="menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg>
+      <span>Menu</span>
+    </a>
+    <button type="button" class="bottom-nav-item" id="btn-bottom-account">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"></path></svg>
+      <span id="bottom-account-label">Masuk</span>
+    </button>
+  </nav>
+
+  <!-- Global Animated Pop-Up Modal -->
+  <div class="modal-backdrop is-hidden" id="global-modal-backdrop" role="presentation">
+    <div class="modal-dialog" id="global-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-heading">Dialog</h2>
+        <button type="button" class="modal-close-btn" id="btn-close-modal" aria-label="Tutup jendela pop-up">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="global-modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="js/generator-kode-qris.js?v=20261203v5" defer></script>
+  <script src="js/penghubung-frontend-ke-server.js?v=20261203v5" defer></script>
+  <script src="js/logika-interaksi-pelanggan.js?v=20261203v6" defer></script>
+</body>
+</html>

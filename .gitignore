@@ -1,0 +1,4 @@
+data/*.tmp
+data/sesi-login-pengguna.json
+.DS_Store
+Thumbs.db

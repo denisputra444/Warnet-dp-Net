@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Portal Admin | dp-Net (Warnet Denis Putra)</title>
+  <meta name="description" content="Halaman operasional khusus Admin dp-Net (Warnet Denis Putra).">
+  <link rel="icon" type="image/png" href="images/logo-warnet-dpnet.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tampilan-desain-frontend.css?v=20261203v5">
+</head>
+<body>
+  <a href="#admin-main" class="skip-link">Langsung ke konten admin</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="/admin" class="brand-wordmark" aria-label="Portal Admin dp-Net">
+        <span class="brand-logo-box">
+          <img src="images/logo-warnet-dpnet.png" alt="Logo dp-Net" width="44" height="44">
+        </span>
+        <span class="brand-text">
+          <strong>dp-Net Admin</strong>
+          <small>Warnet Denis Putra</small>
+        </span>
+      </a>
+      <div class="header-actions">
+        <button type="button" class="btn btn-outline btn-sm is-hidden" id="btn-admin-sound" aria-pressed="true">Suara Kasir: Aktif</button>
+        <a href="/" class="btn btn-outline btn-sm">Lihat Web Publik</a>
+        <button type="button" class="btn btn-danger btn-sm is-hidden" id="btn-header-admin-logout">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="admin-main">
+    <section id="admin-login-screen" class="admin-auth-screen" aria-labelledby="admin-login-heading">
+      <div class="container">
+        <div class="admin-auth-card">
+          <h1 id="admin-login-heading" style="font-size:1.65rem;">Masuk Admin dp-Net</h1>
+          <p class="form-help" style="margin-top:6px;">Halaman khusus pengelola operasional Warnet Denis Putra.</p>
+          <form id="form-admin-login" class="form-stack" style="margin-top:20px;">
+            <div id="admin-login-error" class="form-error is-hidden"></div>
+            <div class="form-field">
+              <label for="adm-login-id">Username atau Email Admin</label>
+              <input type="text" id="adm-login-id" class="input-field" placeholder="Masukkan username admin" required autocomplete="username">
+            </div>
+            <div class="form-field">
+              <label for="adm-login-pass">Password</label>
+              <input type="password" id="adm-login-pass" class="input-field" placeholder="Masukkan password admin" required autocomplete="current-password">
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg">Masuk ke Panel Admin</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section id="admin-app-screen" class="dashboard-shell is-hidden" aria-label="Dashboard Operasional Admin dp-Net">
+      <div class="container dashboard-container">
+        <aside class="dashboard-sidebar admin-sidebar" id="admin-sidebar" aria-label="Menu admin">
+          <div class="sidebar-admin-head">
+            <div>
+              <strong id="admin-profile-name">Admin dp-Net</strong>
+              <small style="display:block; color:var(--ink-muted);">Warnet Denis Putra</small>
+            </div>
+          </div>
+
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Operasional</span>
+            <button type="button" class="sidebar-link is-active" data-admin-tab="dashboard">Dashboard</button>
+            <button type="button" class="sidebar-link" data-admin-tab="seats">Manage Seat</button>
+            <button type="button" class="sidebar-link" data-admin-tab="bookings">Booking</button>
+            <button type="button" class="sidebar-link" data-admin-tab="orders"><span>Order Kantin</span><span class="nav-pill-badge is-hidden" id="badge-pending-orders">0</span></button>
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Katalog</span>
+            <button type="button" class="sidebar-link" data-admin-tab="packages">Paket Gaming</button>
+            <button type="button" class="sidebar-link" data-admin-tab="menu">Menu Kantin</button>
+            <button type="button" class="sidebar-link" data-admin-tab="promos">Promo</button>
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Member &amp; Keuangan</span>
+            <button type="button" class="sidebar-link" data-admin-tab="members">Data Member</button>
+            <button type="button" class="sidebar-link" data-admin-tab="transactions"><span>Transaksi</span><span class="nav-pill-badge is-hidden" id="badge-pending-tx">0</span></button>
+            <button type="button" class="sidebar-link" data-admin-tab="reports">Laporan</button>
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-label">Sistem</span>
+            <button type="button" class="sidebar-link" data-admin-tab="users">Akun User</button>
+            <button type="button" class="sidebar-link" data-admin-tab="settings">Pengaturan</button>
+            <button type="button" class="sidebar-link sidebar-link-danger" id="btn-sidebar-admin-logout">Logout</button>
+          </div>
+        </aside>
+
+        <div class="dashboard-main">
+          <div class="dashboard-mobile-bar">
+            <strong id="admin-current-tab-title">Admin Dashboard</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-admin-mobile-menu" aria-expanded="false">Menu Admin</button>
+          </div>
+          <div id="admin-tab-content" class="dashboard-panel-content" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop is-hidden" id="global-modal-backdrop" role="presentation">
+    <div class="modal-dialog" id="global-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-heading">Dialog</h2>
+        <button type="button" class="modal-close-btn" id="btn-close-modal" aria-label="Tutup dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="global-modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="js/penghubung-frontend-ke-server.js?v=20261203v5" defer></script>
+  <script src="js/logika-operasional-admin.js?v=20261203v5" defer></script>
+</body>
+</html>

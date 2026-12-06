@@ -1,9 +1,49 @@
 'use strict';
 
 (function () {
+  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+  function getWibDateKey(input = Date.now()) {
+    const d = input instanceof Date ? input : new Date(input);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Date(d.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10);
+  }
+
+  function shiftDateKey(dateKey, deltaDays) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '')) return getWibDateKey();
+    const baseMs = Date.parse(`${dateKey}T12:00:00Z`);
+    return new Date(baseMs + deltaDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
+  function getRecordWibDate(record) {
+    if (!record) return '';
+    if (record.createdAt) {
+      const k = getWibDateKey(record.createdAt);
+      if (k) return k;
+    }
+    if (record.date && /^\d{4}-\d{2}-\d{2}$/.test(record.date)) return record.date;
+    return '';
+  }
+
+  function formatDateId(dateKey) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '')) return String(dateKey || '-');
+    const d = new Date(`${dateKey}T00:00:00+07:00`);
+    return d.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta'
+    });
+  }
+
+  const initialToday = getWibDateKey();
+
   const state = {
     bootstrap: null,
     tab: 'dashboard',
+    dateMode: 'today', // 'today' | 'yesterday' | 'custom' | 'all'
+    selectedDate: initialToday,
+    lastKnownTodayWib: initialToday,
     lastFocused: null,
     soundEnabled: true,
     pollId: null,
@@ -34,7 +74,14 @@
   function formatDateTime(iso) {
     if (!iso) return '-';
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Jakarta'
+    });
   }
 
   function formatCountdown(endsAtIso) {
@@ -79,11 +126,20 @@
 
   function showToast(msg, type = 'info') {
     const region = document.getElementById('toast-region');
+    if (!region) return;
     const item = document.createElement('div');
     item.className = `toast-item ${type === 'success' ? 'toast-success' : type === 'error' ? 'toast-error' : ''}`;
     item.innerHTML = `<span>${esc(msg)}</span>`;
     region.appendChild(item);
     setTimeout(() => { item.style.opacity = '0'; setTimeout(() => item.remove(), 220); }, 4000);
+  }
+
+  async function runAction(fn) {
+    try {
+      await fn();
+    } catch (err) {
+      showToast((err && err.message) ? err.message : 'Terjadi kesalahan saat memproses aksi.', 'error');
+    }
   }
 
   function openModal(title, html, onMount) {
@@ -108,9 +164,147 @@
     }, 180);
   }
 
+  function getTodayWib() {
+    return (state.bootstrap && (state.bootstrap.serverDateWib || (state.bootstrap.admin && state.bootstrap.admin.todayDateWib))) || getWibDateKey();
+  }
+
+  function getActiveDateKey() {
+    if (state.dateMode === 'all') return 'ALL';
+    const todayWib = getTodayWib();
+    if (state.dateMode === 'today') return todayWib;
+    if (state.dateMode === 'yesterday') return shiftDateKey(todayWib, -1);
+    return /^\d{4}-\d{2}-\d{2}$/.test(state.selectedDate) ? state.selectedDate : todayWib;
+  }
+
+  function getActivePeriodLabel() {
+    const todayWib = getTodayWib();
+    const activeKey = getActiveDateKey();
+    if (activeKey === 'ALL') return 'Semua Tanggal';
+    if (activeKey === todayWib) return `Hari Ini (${formatDateId(todayWib)})`;
+    if (activeKey === shiftDateKey(todayWib, -1)) return `Kemarin (${formatDateId(activeKey)})`;
+    return formatDateId(activeKey);
+  }
+
+  function computeScopedData(admin, seats) {
+    const activeKey = getActiveDateKey();
+    const isAll = activeKey === 'ALL';
+    const match = (item) => isAll || getRecordWibDate(item) === activeKey;
+
+    const bookings = (admin.bookings || []).filter(match);
+    const orders = (admin.orders || []).filter(match);
+    const transactions = (admin.transactions || []).filter(match);
+    const paidTx = transactions.filter(t => t.status === 'Paid');
+
+    const revenueByType = {
+      'Booking Seat': 0,
+      'Paket Gaming': 0,
+      'Order Kantin': 0,
+      'Top-Up Wallet': 0
+    };
+    let totalRevenue = 0;
+    for (const t of paidTx) {
+      const amt = Number(t.amount || 0);
+      totalRevenue += amt;
+      revenueByType[t.type] = (revenueByType[t.type] || 0) + amt;
+    }
+
+    const pendingOrders = orders.filter(o => o.status === 'Pending' || o.status === 'Diproses');
+    const verifyQueue = transactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending');
+    const otherDayVerifyCount = isAll
+      ? 0
+      : (admin.transactions || []).filter(t => (t.status === 'Waiting Verification' || t.status === 'Pending') && getRecordWibDate(t) !== activeKey).length;
+    const otherDayPendingOrders = isAll
+      ? 0
+      : (admin.orders || []).filter(o => (o.status === 'Pending' || o.status === 'Diproses') && getRecordWibDate(o) !== activeKey).length;
+
+    const availableSeats = (seats || []).filter(s => s.status === 'Available').length;
+    const totalMembers = (admin.users || []).filter(u => u.role === 'customer').length;
+
+    return {
+      activeKey,
+      isAll,
+      bookings,
+      orders,
+      transactions,
+      paidTx,
+      totalRevenue,
+      revenueByType,
+      pendingOrders,
+      verifyQueue,
+      otherDayVerifyCount,
+      otherDayPendingOrders,
+      availableSeats,
+      totalMembers
+    };
+  }
+
+  function renderDateToolbar() {
+    const todayWib = getTodayWib();
+    const activeKey = getActiveDateKey();
+    const inputVal = activeKey === 'ALL' ? todayWib : activeKey;
+    const periodLabel = getActivePeriodLabel();
+
+    return `
+      <div class="daily-filter-bar" role="region" aria-label="Filter tanggal harian">
+        <div class="daily-filter-info">
+          <strong>Periode: ${esc(periodLabel)}</strong>
+          <small>Reset otomatis ke Rp 0 setiap pergantian hari (00:00 WIB) tanpa menghapus riwayat lama.</small>
+        </div>
+        <div class="daily-filter-controls">
+          <button type="button" class="filter-btn ${state.dateMode === 'today' ? 'is-active' : ''}" data-date-mode="today">Hari Ini</button>
+          <button type="button" class="filter-btn ${state.dateMode === 'yesterday' ? 'is-active' : ''}" data-date-mode="yesterday">Kemarin</button>
+          <input type="date" class="input-field date-filter-input" id="adm-date-picker" value="${esc(inputVal)}" max="${esc(todayWib)}" aria-label="Pilih tanggal laporan">
+          <button type="button" class="filter-btn ${state.dateMode === 'all' ? 'is-active' : ''}" data-date-mode="all">Semua</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindDateToolbar(content) {
+    const todayWib = getTodayWib();
+    content.querySelectorAll('[data-date-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.dateMode;
+        state.dateMode = mode;
+        if (mode === 'today') state.selectedDate = todayWib;
+        else if (mode === 'yesterday') state.selectedDate = shiftDateKey(todayWib, -1);
+        renderTab();
+      });
+    });
+
+    const picker = content.querySelector('#adm-date-picker');
+    if (picker) {
+      picker.addEventListener('change', () => {
+        const val = picker.value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+        state.selectedDate = val;
+        if (val === todayWib) state.dateMode = 'today';
+        else if (val === shiftDateKey(todayWib, -1)) state.dateMode = 'yesterday';
+        else state.dateMode = 'custom';
+        renderTab();
+      });
+    }
+  }
+
+  function syncDailyRollover(todayWib) {
+    if (!todayWib) return;
+    if (state.lastKnownTodayWib && state.lastKnownTodayWib !== todayWib) {
+      state.lastKnownTodayWib = todayWib;
+      if (state.dateMode === 'today' || state.dateMode === 'yesterday') {
+        state.dateMode = 'today';
+        state.selectedDate = todayWib;
+        showToast(`Hari baru (${formatDateId(todayWib)}). Ringkasan harian dimulai dari Rp 0.`, 'info');
+      }
+    } else {
+      state.lastKnownTodayWib = todayWib;
+      if (state.dateMode === 'today') state.selectedDate = todayWib;
+      else if (state.dateMode === 'yesterday') state.selectedDate = shiftDateKey(todayWib, -1);
+    }
+  }
+
   function updateSidebarBadges(admin) {
-    const ordCount = admin.orders.filter(o => o.status === 'Pending' || o.status === 'Diproses').length;
-    const txCount = admin.transactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending').length;
+    const ordCount = (admin.orders || []).filter(o => o.status === 'Pending' || o.status === 'Diproses').length;
+    const txCount = (admin.transactions || []).filter(t => t.status === 'Waiting Verification' || t.status === 'Pending').length;
     const ordBadge = document.getElementById('badge-pending-orders');
     const txBadge = document.getElementById('badge-pending-tx');
     if (ordBadge) { ordBadge.textContent = String(ordCount); ordBadge.classList.toggle('is-hidden', ordCount === 0); }
@@ -118,8 +312,8 @@
   }
 
   function detectNewCashierAlerts(admin) {
-    const currentOrderIds = new Set(admin.orders.filter(o => o.status === 'Pending').map(o => o.id));
-    const currentVerifyTxIds = new Set(admin.transactions.filter(t => t.status === 'Waiting Verification').map(t => t.id));
+    const currentOrderIds = new Set((admin.orders || []).filter(o => o.status === 'Pending').map(o => o.id));
+    const currentVerifyTxIds = new Set((admin.transactions || []).filter(t => t.status === 'Waiting Verification').map(t => t.id));
 
     if (state.knownOrderIds !== null) {
       let hasNew = false;
@@ -143,6 +337,13 @@
     state.knownVerifyTxIds = currentVerifyTxIds;
   }
 
+  function isInteractingWithPanelForm() {
+    const content = document.getElementById('admin-tab-content');
+    const active = document.activeElement;
+    if (!content || !active || !content.contains(active)) return false;
+    return ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName);
+  }
+
   async function loadAdminData(silent = false) {
     try {
       const data = await window.DpNetAPI.bootstrap();
@@ -154,11 +355,14 @@
       document.getElementById('btn-admin-sound').classList.toggle('is-hidden', !isAuthedAdmin);
 
       if (isAuthedAdmin) {
+        syncDailyRollover(data.serverDateWib || (data.admin && data.admin.todayDateWib) || getWibDateKey());
         document.getElementById('admin-profile-name').textContent = data.user.fullName;
         updateSidebarBadges(data.admin);
         detectNewCashierAlerts(data.admin);
         const modalOpen = !document.getElementById('global-modal-backdrop').classList.contains('is-hidden');
-        if (!silent || (!modalOpen && state.tab !== 'settings')) renderTab();
+        if (!silent || (!modalOpen && state.tab !== 'settings' && !isInteractingWithPanelForm())) {
+          renderTab();
+        }
       }
     } catch (err) {
       if (!silent) showToast(err.message || 'Gagal terhubung ke server.', 'error');
@@ -173,6 +377,7 @@
   }
 
   function renderTab() {
+    if (!state.bootstrap || !state.bootstrap.admin) return;
     const { user, admin, seats, packages, menu, settings } = state.bootstrap;
     const content = document.getElementById('admin-tab-content');
     const titleEl = document.getElementById('admin-current-tab-title');
@@ -183,11 +388,10 @@
 
     if (state.tab === 'dashboard') {
       titleEl.textContent = 'Dashboard';
-      const r = admin.reports;
-      const revEntries = Object.entries(r.revenueByType || {});
+      const scoped = computeScopedData(admin, seats);
+      const revEntries = Object.entries(scoped.revenueByType);
       const maxRev = Math.max(1, ...revEntries.map(([, v]) => v));
-      const pendingOrders = admin.orders.filter(o => o.status !== 'Selesai');
-      const verifyQueue = admin.transactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending');
+      const periodLabel = getActivePeriodLabel();
 
       content.innerHTML = `
         <div class="panel-header-row">
@@ -197,23 +401,36 @@
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="adm-refresh">Segarkan</button>
         </div>
+        ${renderDateToolbar()}
+        ${(scoped.otherDayVerifyCount > 0 || scoped.otherDayPendingOrders > 0) ? `
+          <div class="daily-alert-strip">
+            <span>
+              Ada antrean dari tanggal sebelumnya:
+              ${scoped.otherDayVerifyCount > 0 ? `<strong>${scoped.otherDayVerifyCount} verifikasi bayar</strong>` : ''}
+              ${scoped.otherDayVerifyCount > 0 && scoped.otherDayPendingOrders > 0 ? ' &amp; ' : ''}
+              ${scoped.otherDayPendingOrders > 0 ? `<strong>${scoped.otherDayPendingOrders} order kantin</strong>` : ''}.
+            </span>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-show-all-pending">Lihat Semua Tanggal</button>
+          </div>
+        ` : ''}
         <div class="kpi-grid">
-          <div class="kpi-box"><span class="kpi-label">Pendapatan Lunas</span><span class="kpi-value">${formatRp(r.totalRevenue)}</span></div>
-          <div class="kpi-box"><span class="kpi-label">PC Tersedia</span><span class="kpi-value">${r.seatSummary.Available} / ${seats.length}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Verifikasi Bayar</span><span class="kpi-value">${r.pendingVerifyCount}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Order Kantin</span><span class="kpi-value">${r.pendingOrders}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Total Member</span><span class="kpi-value">${r.totalMembers}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Pendapatan Lunas</span><span class="kpi-value">${formatRp(scoped.totalRevenue)}</span></div>
+          <div class="kpi-box"><span class="kpi-label">PC Tersedia</span><span class="kpi-value">${scoped.availableSeats} / ${seats.length}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Verifikasi Bayar</span><span class="kpi-value">${scoped.verifyQueue.length}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Order Kantin</span><span class="kpi-value">${scoped.orders.length}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Total Member</span><span class="kpi-value">${scoped.totalMembers}</span></div>
         </div>
-        ${verifyQueue.length ? `
+        ${scoped.verifyQueue.length ? `
           <div>
-            <h3 style="margin-bottom:10px;">Perlu Verifikasi Pembayaran QRIS / DANA (${verifyQueue.length})</h3>
+            <h3 style="margin-bottom:10px;">Perlu Verifikasi Pembayaran QRIS / DANA (${scoped.verifyQueue.length})</h3>
             <div class="table-scroll">
               <table class="data-table">
-                <thead><tr><th>ID</th><th>Member</th><th>Keterangan</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>ID</th><th>Waktu</th><th>Member</th><th>Keterangan</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
                 <tbody>
-                  ${verifyQueue.map(t => `
+                  ${scoped.verifyQueue.map(t => `
                     <tr>
                       <td class="mono">${esc(t.id)}</td>
+                      <td>${formatDateTime(t.createdAt)}</td>
                       <td>${esc(t.userName)}</td>
                       <td>${esc(t.description)}${t.proofNote ? `<br><small>Catatan: ${esc(t.proofNote)}</small>` : ''}</td>
                       <td class="mono"><strong>${formatRp(t.amount)}</strong></td>
@@ -230,25 +447,26 @@
           </div>
         ` : ''}
         <div class="report-chart-box">
-          <h3>Pendapatan per Kategori</h3>
+          <h3>Pendapatan per Kategori — ${esc(periodLabel)}</h3>
           ${revEntries.map(([label, val]) => `
             <div class="chart-bar-row">
               <span>${esc(label)}</span>
-              <div class="chart-bar-track"><div class="chart-bar-fill" style="width:${Math.round((val / maxRev) * 100)}%"></div></div>
+              <div class="chart-bar-track"><div class="chart-bar-fill" style="width:${val > 0 ? Math.round((val / maxRev) * 100) : 0}%"></div></div>
               <strong class="mono" style="text-align:right;">${formatRp(val)}</strong>
             </div>
           `).join('')}
         </div>
         <div>
-          <h3 style="margin-bottom:10px;">Antrean Kantin</h3>
-          ${!pendingOrders.length ? `<div class="ui-state-box">Semua pesanan kantin selesai.</div>` : `
+          <h3 style="margin-bottom:10px;">Antrean Kantin — ${esc(periodLabel)}</h3>
+          ${!scoped.pendingOrders.length ? `<div class="ui-state-box">Tidak ada antrean kantin aktif pada periode ${esc(periodLabel)}.</div>` : `
             <div class="table-scroll">
               <table class="data-table">
-                <thead><tr><th>ID</th><th>Seat</th><th>Member</th><th>Item</th><th>Status</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>ID</th><th>Waktu</th><th>Seat</th><th>Member</th><th>Item</th><th>Status</th><th>Aksi</th></tr></thead>
                 <tbody>
-                  ${pendingOrders.map(o => `
+                  ${scoped.pendingOrders.map(o => `
                     <tr>
                       <td class="mono">${esc(o.id)}</td>
+                      <td>${formatDateTime(o.createdAt)}</td>
                       <td class="mono"><strong>${esc(o.seatCode)}</strong></td>
                       <td>${esc(o.userName)}</td>
                       <td>${o.items.map(i => `${esc(i.name)} x${i.qty}`).join(', ')}</td>
@@ -266,22 +484,31 @@
           `}
         </div>
       `;
+
+      bindDateToolbar(content);
       content.querySelector('#adm-refresh').addEventListener('click', () => loadAdminData(false));
-      content.querySelectorAll('[data-dash-approve]').forEach(btn => btn.addEventListener('click', async () => {
+      const showAllBtn = content.querySelector('#btn-show-all-pending');
+      if (showAllBtn) {
+        showAllBtn.addEventListener('click', () => {
+          state.dateMode = 'all';
+          renderTab();
+        });
+      }
+      content.querySelectorAll('[data-dash-approve]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateTransaction(btn.dataset.dashApprove, { status: 'Paid' });
         await loadAdminData(false);
         showToast('Pembayaran disahkan Paid.', 'success');
-      }));
-      content.querySelectorAll('[data-dash-reject]').forEach(btn => btn.addEventListener('click', async () => {
+      })));
+      content.querySelectorAll('[data-dash-reject]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateTransaction(btn.dataset.dashReject, { status: 'Rejected' });
         await loadAdminData(false);
         showToast('Pembayaran ditolak.', 'info');
-      }));
-      content.querySelectorAll('[data-next-ord]').forEach(btn => btn.addEventListener('click', async () => {
+      })));
+      content.querySelectorAll('[data-next-ord]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateOrder(btn.dataset.nextOrd, { status: btn.dataset.st });
         await loadAdminData(false);
         showToast(`Pesanan diperbarui ke ${btn.dataset.st}.`, 'success');
-      }));
+      })));
       return;
     }
 
@@ -316,53 +543,65 @@
       `;
       content.querySelector('#adm-add-seat').addEventListener('click', () => openSeatModal(null));
       content.querySelectorAll('[data-edit-seat]').forEach(btn => btn.addEventListener('click', () => openSeatModal(seats.find(x => x.id === btn.dataset.editSeat))));
-      content.querySelectorAll('[data-del-seat]').forEach(btn => btn.addEventListener('click', async () => {
+      content.querySelectorAll('[data-del-seat]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeleteSeat(btn.dataset.delSeat);
         await loadAdminData(false);
         showToast('Unit PC dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
     if (state.tab === 'bookings') {
       titleEl.textContent = 'Booking Management';
+      const scoped = computeScopedData(admin, seats);
+      const periodLabel = getActivePeriodLabel();
+
       content.innerHTML = `
-        <div class="panel-header-row"><h2>Booking (${admin.bookings.length})</h2></div>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead><tr><th>ID</th><th>Member</th><th>Seat</th><th>Game</th><th>Jadwal</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
-            <tbody>
-              ${admin.bookings.map(b => `
-                <tr>
-                  <td class="mono">${esc(b.id)}</td>
-                  <td>${esc(b.userName)}</td>
-                  <td class="mono"><strong>${esc(b.seatCode)}</strong></td>
-                  <td>${esc(b.game)}</td>
-                  <td>${esc(b.date)} ${esc(b.startTime)} (${b.durationHours}j)</td>
-                  <td class="mono">${formatRp(b.totalPrice)}</td>
-                  <td><span class="status-tag ${statusClass(b.status)}">${esc(b.status)}</span></td>
-                  <td class="table-actions">
-                    <select class="select-field" style="min-height:36px; width:auto;" data-bkg-st="${esc(b.id)}">
-                      ${['Booked', 'Active', 'Completed', 'Cancelled'].map(st => `<option value="${st}" ${b.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-                    </select>
-                    <button type="button" class="btn btn-danger btn-sm" data-del-bkg="${esc(b.id)}">Hapus</button>
-                  </td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <div class="panel-header-row">
+          <h2>Booking (${scoped.bookings.length})</h2>
+          <div class="panel-header-meta">
+            <span class="daily-summary-pill">Pendapatan Booking: <strong>${formatRp(scoped.revenueByType['Booking Seat'])}</strong></span>
+          </div>
         </div>
+        ${renderDateToolbar()}
+        ${!scoped.bookings.length ? `<div class="ui-state-box">Belum ada data booking pada periode ${esc(periodLabel)}.</div>` : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>ID</th><th>Member</th><th>Seat</th><th>Game</th><th>Jadwal</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody>
+                ${scoped.bookings.map(b => `
+                  <tr>
+                    <td class="mono">${esc(b.id)}</td>
+                    <td>${esc(b.userName)}</td>
+                    <td class="mono"><strong>${esc(b.seatCode)}</strong></td>
+                    <td>${esc(b.game)}</td>
+                    <td>${esc(b.date)} ${esc(b.startTime)} (${b.durationHours}j)</td>
+                    <td class="mono">${formatRp(b.totalPrice)}</td>
+                    <td><span class="status-tag ${statusClass(b.status)}">${esc(b.status)}</span></td>
+                    <td class="table-actions">
+                      <select class="select-field" style="min-height:36px; width:auto;" data-bkg-st="${esc(b.id)}">
+                        ${['Booked', 'Active', 'Completed', 'Cancelled'].map(st => `<option value="${st}" ${b.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                      </select>
+                      <button type="button" class="btn btn-danger btn-sm" data-del-bkg="${esc(b.id)}">Hapus</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
       `;
-      content.querySelectorAll('[data-bkg-st]').forEach(sel => sel.addEventListener('change', async () => {
+      bindDateToolbar(content);
+      content.querySelectorAll('[data-bkg-st]').forEach(sel => sel.addEventListener('change', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateBooking(sel.dataset.bkgSt, { status: sel.value });
         await loadAdminData(false);
         showToast('Status booking diperbarui.', 'success');
-      }));
-      content.querySelectorAll('[data-del-bkg]').forEach(btn => btn.addEventListener('click', async () => {
+      })));
+      content.querySelectorAll('[data-del-bkg]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeleteBooking(btn.dataset.delBkg);
         await loadAdminData(false);
         showToast('Booking dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
@@ -396,11 +635,11 @@
       `;
       content.querySelector('#adm-add-pkg').addEventListener('click', () => openPackageModal(null));
       content.querySelectorAll('[data-edit-pkg]').forEach(btn => btn.addEventListener('click', () => openPackageModal(packages.find(x => x.id === btn.dataset.editPkg))));
-      content.querySelectorAll('[data-del-pkg]').forEach(btn => btn.addEventListener('click', async () => {
+      content.querySelectorAll('[data-del-pkg]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeletePackage(btn.dataset.delPkg);
         await loadAdminData(false);
         showToast('Paket dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
@@ -433,46 +672,61 @@
       `;
       content.querySelector('#adm-add-menu').addEventListener('click', () => openMenuModal(null));
       content.querySelectorAll('[data-edit-menu]').forEach(btn => btn.addEventListener('click', () => openMenuModal(menu.find(x => x.id === btn.dataset.editMenu))));
-      content.querySelectorAll('[data-del-menu]').forEach(btn => btn.addEventListener('click', async () => {
+      content.querySelectorAll('[data-del-menu]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeleteMenu(btn.dataset.delMenu);
         await loadAdminData(false);
         showToast('Menu dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
     if (state.tab === 'orders') {
       titleEl.textContent = 'Order Management';
+      const scoped = computeScopedData(admin, seats);
+      const periodLabel = getActivePeriodLabel();
+      const paidOrdersTotal = scoped.orders
+        .filter(o => o.paymentStatus === 'Paid' && o.status !== 'Dibatalkan')
+        .reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
+
       content.innerHTML = `
-        <div class="panel-header-row"><h2>Pesanan Kantin (${admin.orders.length})</h2></div>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead><tr><th>ID</th><th>Waktu</th><th>Member</th><th>Seat</th><th>Item</th><th>Total</th><th>Status</th></tr></thead>
-            <tbody>
-              ${admin.orders.map(o => `
-                <tr>
-                  <td class="mono">${esc(o.id)}</td>
-                  <td>${formatDateTime(o.createdAt)}</td>
-                  <td>${esc(o.userName)}</td>
-                  <td class="mono"><strong>${esc(o.seatCode)}</strong></td>
-                  <td>${o.items.map(i => `${esc(i.name)} x${i.qty}`).join(', ')}${o.notes ? `<br><small>${esc(o.notes)}</small>` : ''}</td>
-                  <td class="mono">${formatRp(o.totalPrice)}</td>
-                  <td>
-                    <select class="select-field" style="min-height:36px; width:auto;" data-ord-st="${esc(o.id)}">
-                      ${['Pending', 'Diproses', 'Selesai'].map(st => `<option value="${st}" ${o.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-                    </select>
-                  </td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <div class="panel-header-row">
+          <h2>Pesanan Kantin (${scoped.orders.length})</h2>
+          <div class="panel-header-meta">
+            <span class="daily-summary-pill">Pendapatan Kantin: <strong>${formatRp(paidOrdersTotal)}</strong></span>
+          </div>
         </div>
+        ${renderDateToolbar()}
+        ${!scoped.orders.length ? `<div class="ui-state-box">Belum ada pesanan kantin pada periode ${esc(periodLabel)}.</div>` : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>ID</th><th>Waktu</th><th>Member</th><th>Seat</th><th>Item</th><th>Total</th><th>Status</th></tr></thead>
+              <tbody>
+                ${scoped.orders.map(o => `
+                  <tr>
+                    <td class="mono">${esc(o.id)}</td>
+                    <td>${formatDateTime(o.createdAt)}</td>
+                    <td>${esc(o.userName)}</td>
+                    <td class="mono"><strong>${esc(o.seatCode)}</strong></td>
+                    <td>${o.items.map(i => `${esc(i.name)} x${i.qty}`).join(', ')}${o.notes ? `<br><small>${esc(o.notes)}</small>` : ''}</td>
+                    <td class="mono">${formatRp(o.totalPrice)}</td>
+                    <td>
+                      <select class="select-field" style="min-height:36px; width:auto;" data-ord-st="${esc(o.id)}">
+                        ${['Pending', 'Diproses', 'Selesai', 'Dibatalkan'].map(st => `<option value="${st}" ${o.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                      </select>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
       `;
-      content.querySelectorAll('[data-ord-st]').forEach(sel => sel.addEventListener('change', async () => {
+      bindDateToolbar(content);
+      content.querySelectorAll('[data-ord-st]').forEach(sel => sel.addEventListener('change', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateOrder(sel.dataset.ordSt, { status: sel.value });
         await loadAdminData(false);
         showToast(`Status pesanan: ${sel.value}`, 'success');
-      }));
+      })));
       return;
     }
 
@@ -481,24 +735,26 @@
       const customers = admin.users.filter(u => u.role === 'customer');
       content.innerHTML = `
         <div class="panel-header-row"><h2>Data Member dp-Net (${customers.length})</h2></div>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead><tr><th>Nama</th><th>Username</th><th>HP</th><th>Status</th><th>Poin</th><th>Saldo Wallet</th><th>Aksi</th></tr></thead>
-            <tbody>
-              ${customers.map(c => `
-                <tr>
-                  <td><strong>${esc(c.fullName)}</strong></td>
-                  <td class="mono">${esc(c.username)}</td>
-                  <td class="mono">${esc(c.phone)}</td>
-                  <td><span class="status-tag ${c.status === 'active' ? 'status-available' : 'status-maintenance'}">${c.status === 'active' ? 'Member Aktif' : 'Nonaktif'}</span></td>
-                  <td class="mono">${esc(c.points)}</td>
-                  <td class="mono">${formatRp(c.walletBalance)}</td>
-                  <td><button type="button" class="btn btn-outline btn-sm" data-edit-mbr="${esc(c.id)}">Atur Saldo &amp; Poin</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
+        ${!customers.length ? `<div class="ui-state-box">Belum ada member terdaftar.</div>` : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Nama</th><th>Username</th><th>HP</th><th>Status</th><th>Poin</th><th>Saldo Wallet</th><th>Aksi</th></tr></thead>
+              <tbody>
+                ${customers.map(c => `
+                  <tr>
+                    <td><strong>${esc(c.fullName)}</strong></td>
+                    <td class="mono">${esc(c.username)}</td>
+                    <td class="mono">${esc(c.phone)}</td>
+                    <td><span class="status-tag ${c.status === 'active' ? 'status-available' : 'status-maintenance'}">${c.status === 'active' ? 'Member Aktif' : 'Nonaktif'}</span></td>
+                    <td class="mono">${esc(c.points)}</td>
+                    <td class="mono">${formatRp(c.walletBalance)}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" data-edit-mbr="${esc(c.id)}">Atur Saldo &amp; Poin</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
       `;
       content.querySelectorAll('[data-edit-mbr]').forEach(btn => btn.addEventListener('click', () => openMemberModal(customers.find(x => x.id === btn.dataset.editMbr))));
       return;
@@ -534,82 +790,142 @@
       `;
       content.querySelector('#adm-add-promo').addEventListener('click', () => openPromoModal(null));
       content.querySelectorAll('[data-edit-prm]').forEach(btn => btn.addEventListener('click', () => openPromoModal(admin.promos.find(x => x.id === btn.dataset.editPrm))));
-      content.querySelectorAll('[data-del-prm]').forEach(btn => btn.addEventListener('click', async () => {
+      content.querySelectorAll('[data-del-prm]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeletePromo(btn.dataset.delPrm);
         await loadAdminData(false);
         showToast('Promo dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
     if (state.tab === 'transactions') {
       titleEl.textContent = 'Transaksi';
+      const scoped = computeScopedData(admin, seats);
+      const periodLabel = getActivePeriodLabel();
+
       content.innerHTML = `
-        <div class="panel-header-row"><h2>Transaksi &amp; Verifikasi Pembayaran (${admin.transactions.length})</h2></div>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead><tr><th>ID</th><th>Waktu</th><th>Member</th><th>Keterangan</th><th>Metode</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
-            <tbody>
-              ${admin.transactions.map(t => `
-                <tr>
-                  <td class="mono">${esc(t.id)}</td>
-                  <td>${formatDateTime(t.createdAt)}</td>
-                  <td>${esc(t.userName)}</td>
-                  <td>${esc(t.description)}${t.proofNote ? `<br><small>Bukti: ${esc(t.proofNote)}</small>` : ''}</td>
-                  <td style="text-transform:uppercase;">${esc(t.paymentMethod)}</td>
-                  <td class="mono">${formatRp(t.amount)}</td>
-                  <td><span class="status-tag ${statusClass(t.status)}">${esc(t.status)}</span></td>
-                  <td class="table-actions">
-                    ${(t.status === 'Pending' || t.status === 'Waiting Verification') ? `
-                      <button type="button" class="btn btn-primary btn-sm" data-verify-tx="${esc(t.id)}">Sahkan Paid</button>
-                      <button type="button" class="btn btn-danger btn-sm" data-reject-tx="${esc(t.id)}">Tolak</button>
-                    ` : '-'}
-                  </td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <div class="panel-header-row">
+          <h2>Transaksi &amp; Verifikasi Pembayaran (${scoped.transactions.length})</h2>
+          <div class="panel-header-meta">
+            <span class="daily-summary-pill">Lunas: <strong>${formatRp(scoped.totalRevenue)}</strong> (${scoped.paidTx.length})</span>
+          </div>
         </div>
+        ${renderDateToolbar()}
+        ${!scoped.transactions.length ? `<div class="ui-state-box">Belum ada transaksi pada periode ${esc(periodLabel)}.</div>` : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>ID</th><th>Waktu</th><th>Member</th><th>Keterangan</th><th>Metode</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody>
+                ${scoped.transactions.map(t => `
+                  <tr>
+                    <td class="mono">${esc(t.id)}</td>
+                    <td>${formatDateTime(t.createdAt)}</td>
+                    <td>${esc(t.userName)}</td>
+                    <td>${esc(t.description)}${t.proofNote ? `<br><small>Bukti: ${esc(t.proofNote)}</small>` : ''}</td>
+                    <td style="text-transform:uppercase;">${esc(t.paymentMethod)}</td>
+                    <td class="mono">${formatRp(t.amount)}</td>
+                    <td><span class="status-tag ${statusClass(t.status)}">${esc(t.status)}</span></td>
+                    <td class="table-actions">
+                      ${(t.status === 'Pending' || t.status === 'Waiting Verification') ? `
+                        <button type="button" class="btn btn-primary btn-sm" data-verify-tx="${esc(t.id)}">Sahkan Paid</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-reject-tx="${esc(t.id)}">Tolak</button>
+                      ` : '-'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
       `;
-      content.querySelectorAll('[data-verify-tx]').forEach(btn => btn.addEventListener('click', async () => {
+      bindDateToolbar(content);
+      content.querySelectorAll('[data-verify-tx]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateTransaction(btn.dataset.verifyTx, { status: 'Paid' });
         await loadAdminData(false);
         showToast('Transaksi disahkan Paid.', 'success');
-      }));
-      content.querySelectorAll('[data-reject-tx]').forEach(btn => btn.addEventListener('click', async () => {
+      })));
+      content.querySelectorAll('[data-reject-tx]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateTransaction(btn.dataset.rejectTx, { status: 'Rejected' });
         await loadAdminData(false);
         showToast('Transaksi ditolak.', 'info');
-      }));
+      })));
       return;
     }
 
     if (state.tab === 'reports') {
       titleEl.textContent = 'Laporan';
-      const r = admin.reports;
+      const scoped = computeScopedData(admin, seats);
+      const todayWib = getTodayWib();
+      const dailyHistory = admin.dailyHistory || [];
+
       content.innerHTML = `
         <div class="panel-header-row">
           <h2>Laporan Keuangan dp-Net</h2>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-csv">Unduh CSV</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-csv">
+            ${scoped.isAll ? 'Unduh CSV (Semua)' : `Unduh CSV (${esc(formatDateId(scoped.activeKey))})`}
+          </button>
         </div>
+        ${renderDateToolbar()}
         <div class="kpi-grid">
-          <div class="kpi-box"><span class="kpi-label">Pendapatan</span><span class="kpi-value">${formatRp(r.totalRevenue)}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Booking</span><span class="kpi-value">${r.totalBookings}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Order Kantin</span><span class="kpi-value">${r.totalOrders}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Pendapatan</span><span class="kpi-value">${formatRp(scoped.totalRevenue)}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Transaksi Lunas</span><span class="kpi-value">${scoped.paidTx.length}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Booking</span><span class="kpi-value">${scoped.bookings.length}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Order Kantin</span><span class="kpi-value">${scoped.orders.length}</span></div>
         </div>
         <div class="table-scroll">
           <table class="data-table">
             <thead><tr><th>Kategori</th><th>Nominal Lunas</th></tr></thead>
             <tbody>
-              ${Object.entries(r.revenueByType).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="mono"><strong>${formatRp(v)}</strong></td></tr>`).join('')}
+              ${Object.entries(scoped.revenueByType).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="mono"><strong>${formatRp(v)}</strong></td></tr>`).join('')}
             </tbody>
           </table>
         </div>
+        <div>
+          <h3 style="margin-bottom:10px;">Rekap Pendapatan Harian (Riwayat per Tanggal)</h3>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>Tanggal</th><th>Transaksi Lunas</th><th>Booking</th><th>Order Kantin</th><th>Total Pendapatan</th><th>Aksi</th></tr></thead>
+              <tbody>
+                ${dailyHistory.map(row => {
+                  const isSelected = !scoped.isAll && scoped.activeKey === row.date;
+                  const isTodayRow = row.date === todayWib;
+                  return `
+                    <tr class="${isSelected ? 'history-row-active' : ''}">
+                      <td><strong>${esc(formatDateId(row.date))}</strong>${isTodayRow ? ' <span class="status-tag status-available">Hari Ini</span>' : ''}</td>
+                      <td class="mono">${row.paidTransactions} / ${row.totalTransactions}</td>
+                      <td class="mono">${row.bookingsCount}</td>
+                      <td class="mono">${row.ordersCount}</td>
+                      <td class="mono"><strong>${formatRp(row.revenue)}</strong></td>
+                      <td class="table-actions">
+                        <button type="button" class="btn btn-outline btn-sm" data-pick-history-date="${esc(row.date)}">Lihat</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-csv-date="${esc(row.date)}">CSV</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
       `;
-      content.querySelector('#btn-csv').addEventListener('click', async () => {
-        await window.DpNetAPI.adminDownloadReportCsv();
+      bindDateToolbar(content);
+      content.querySelector('#btn-csv').addEventListener('click', () => runAction(async () => {
+        await window.DpNetAPI.adminDownloadReportCsv(scoped.isAll ? 'ALL' : scoped.activeKey);
         showToast('Laporan CSV diunduh.', 'success');
-      });
+      }));
+      content.querySelectorAll('[data-pick-history-date]').forEach(btn => btn.addEventListener('click', () => {
+        const picked = btn.dataset.pickHistoryDate;
+        state.selectedDate = picked;
+        if (picked === todayWib) state.dateMode = 'today';
+        else if (picked === shiftDateKey(todayWib, -1)) state.dateMode = 'yesterday';
+        else state.dateMode = 'custom';
+        renderTab();
+      }));
+      content.querySelectorAll('[data-csv-date]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
+        const picked = btn.dataset.csvDate;
+        await window.DpNetAPI.adminDownloadReportCsv(picked);
+        showToast(`Laporan CSV ${formatDateId(picked)} diunduh.`, 'success');
+      })));
       return;
     }
 
@@ -660,25 +976,27 @@
             <button type="submit" class="btn btn-primary">Simpan Password Baru</button>
           </form>
         `, (body) => {
-          body.querySelector('#f-rst-pass').addEventListener('submit', async (e) => {
+          body.querySelector('#f-rst-pass').addEventListener('submit', (e) => {
             e.preventDefault();
-            await window.DpNetAPI.adminUpdateUser(target.id, { resetPassword: body.querySelector('#new-u-pass').value });
-            await loadAdminData(false);
-            closeModal();
-            showToast(`Password ${target.username} berhasil direset.`, 'success');
+            runAction(async () => {
+              await window.DpNetAPI.adminUpdateUser(target.id, { resetPassword: body.querySelector('#new-u-pass').value });
+              await loadAdminData(false);
+              closeModal();
+              showToast(`Password ${target.username} berhasil direset.`, 'success');
+            });
           });
         });
       }));
-      content.querySelectorAll('[data-usr-st]').forEach(btn => btn.addEventListener('click', async () => {
+      content.querySelectorAll('[data-usr-st]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminUpdateUser(btn.dataset.usrSt, { status: btn.dataset.cur === 'active' ? 'suspended' : 'active' });
         await loadAdminData(false);
         showToast('Status user diperbarui.', 'success');
-      }));
-      content.querySelectorAll('[data-usr-del]').forEach(btn => btn.addEventListener('click', async () => {
+      })));
+      content.querySelectorAll('[data-usr-del]').forEach(btn => btn.addEventListener('click', () => runAction(async () => {
         await window.DpNetAPI.adminDeleteUser(btn.dataset.usrDel);
         await loadAdminData(false);
         showToast('User dihapus.', 'success');
-      }));
+      })));
       return;
     }
 
@@ -719,24 +1037,26 @@
         reader.onload = () => { uploadedQris = String(reader.result || ''); showToast('Gambar QRIS siap disimpan.', 'info'); };
         reader.readAsDataURL(file);
       });
-      content.querySelector('#form-adm-settings').addEventListener('submit', async (e) => {
+      content.querySelector('#form-adm-settings').addEventListener('submit', (e) => {
         e.preventDefault();
-        const phoneVal = content.querySelector('#set-phone').value.trim();
-        await window.DpNetAPI.adminUpdateSettings({
-          siteName: content.querySelector('#set-name').value,
-          operatingHours: content.querySelector('#set-hours').value,
-          address: content.querySelector('#set-address').value,
-          phone: phoneVal,
-          danaNumber: phoneVal,
-          whatsapp: content.querySelector('#set-wa').value.trim(),
-          whatsappMessage: content.querySelector('#set-wamsg').value.trim(),
-          instagramUrl: content.querySelector('#set-ig').value.trim(),
-          tiktokUrl: content.querySelector('#set-tt').value.trim(),
-          mapsUrl: content.querySelector('#set-maps').value.trim(),
-          qrisImageUrl: uploadedQris
+        runAction(async () => {
+          const phoneVal = content.querySelector('#set-phone').value.trim();
+          await window.DpNetAPI.adminUpdateSettings({
+            siteName: content.querySelector('#set-name').value,
+            operatingHours: content.querySelector('#set-hours').value,
+            address: content.querySelector('#set-address').value,
+            phone: phoneVal,
+            danaNumber: phoneVal,
+            whatsapp: content.querySelector('#set-wa').value.trim(),
+            whatsappMessage: content.querySelector('#set-wamsg').value.trim(),
+            instagramUrl: content.querySelector('#set-ig').value.trim(),
+            tiktokUrl: content.querySelector('#set-tt').value.trim(),
+            mapsUrl: content.querySelector('#set-maps').value.trim(),
+            qrisImageUrl: uploadedQris
+          });
+          await loadAdminData(false);
+          showToast('Pengaturan website & QRIS DANA tersimpan.', 'success');
         });
-        await loadAdminData(false);
-        showToast('Pengaturan website & QRIS DANA tersimpan.', 'success');
       });
     }
   }
@@ -762,23 +1082,25 @@
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     `, (body) => {
-      body.querySelector('#f-seat').addEventListener('submit', async (e) => {
+      body.querySelector('#f-seat').addEventListener('submit', (e) => {
         e.preventDefault();
-        const payload = {
-          code: body.querySelector('#as-code').value,
-          zone: body.querySelector('#as-zone').value,
-          specs: body.querySelector('#as-specs').value,
-          hourlyRate: Number(body.querySelector('#as-rate').value),
-          status: body.querySelector('#as-st').value,
-          currentUser: body.querySelector('#as-u').value,
-          currentGame: body.querySelector('#as-g').value,
-          durationMinutes: Number(body.querySelector('#as-m').value)
-        };
-        if (isEdit) await window.DpNetAPI.adminUpdateSeat(seat.id, payload);
-        else await window.DpNetAPI.adminCreateSeat(payload);
-        await loadAdminData(false);
-        closeModal();
-        showToast('Unit PC tersimpan.', 'success');
+        runAction(async () => {
+          const payload = {
+            code: body.querySelector('#as-code').value,
+            zone: body.querySelector('#as-zone').value,
+            specs: body.querySelector('#as-specs').value,
+            hourlyRate: Number(body.querySelector('#as-rate').value),
+            status: body.querySelector('#as-st').value,
+            currentUser: body.querySelector('#as-u').value,
+            currentGame: body.querySelector('#as-g').value,
+            durationMinutes: Number(body.querySelector('#as-m').value)
+          };
+          if (isEdit) await window.DpNetAPI.adminUpdateSeat(seat.id, payload);
+          else await window.DpNetAPI.adminCreateSeat(payload);
+          await loadAdminData(false);
+          closeModal();
+          showToast('Unit PC tersimpan.', 'success');
+        });
       });
     });
   }
@@ -792,29 +1114,31 @@
           <div class="form-field"><label for="ap-c">Kategori</label><input type="text" id="ap-c" class="input-field" value="${esc(pkg ? pkg.category : 'Gaming')}" required></div>
         </div>
         <div class="form-grid-2">
-          <div class="form-field"><label for="ap-h">Durasi (Jam)</label><input type="number" id="ap-h" class="input-field mono" value="${pkg ? pkg.durationHours : 3}" required></div>
-          <div class="form-field"><label for="ap-p">Harga</label><input type="number" id="ap-p" class="input-field mono" value="${pkg ? pkg.price : 20000}" required></div>
+          <div class="form-field"><label for="ap-h">Durasi (Jam)</label><input type="number" id="ap-h" class="input-field mono" value="${pkg ? pkg.durationHours : 2}" min="1" required></div>
+          <div class="form-field"><label for="ap-p">Harga (Rp)</label><input type="number" id="ap-p" class="input-field mono" value="${pkg ? pkg.price : 15000}" min="0" required></div>
         </div>
-        <div class="form-field"><label for="ap-l">Label</label><input type="text" id="ap-l" class="input-field" value="${esc(pkg ? pkg.promoLabel : '')}"></div>
+        <div class="form-field"><label for="ap-l">Label Promo</label><input type="text" id="ap-l" class="input-field" value="${esc(pkg ? pkg.promoLabel : '')}"></div>
         <div class="form-field"><label for="ap-d">Deskripsi</label><textarea id="ap-d" class="textarea-field" required>${esc(pkg ? pkg.description : '')}</textarea></div>
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     `, (body) => {
-      body.querySelector('#f-pkg').addEventListener('submit', async (e) => {
+      body.querySelector('#f-pkg').addEventListener('submit', (e) => {
         e.preventDefault();
-        const payload = {
-          name: body.querySelector('#ap-n').value,
-          category: body.querySelector('#ap-c').value,
-          durationHours: Number(body.querySelector('#ap-h').value),
-          price: Number(body.querySelector('#ap-p').value),
-          promoLabel: body.querySelector('#ap-l').value,
-          description: body.querySelector('#ap-d').value
-        };
-        if (isEdit) await window.DpNetAPI.adminUpdatePackage(pkg.id, payload);
-        else await window.DpNetAPI.adminCreatePackage(payload);
-        await loadAdminData(false);
-        closeModal();
-        showToast('Paket tersimpan.', 'success');
+        runAction(async () => {
+          const payload = {
+            name: body.querySelector('#ap-n').value,
+            category: body.querySelector('#ap-c').value,
+            durationHours: Number(body.querySelector('#ap-h').value),
+            price: Number(body.querySelector('#ap-p').value),
+            promoLabel: body.querySelector('#ap-l').value,
+            description: body.querySelector('#ap-d').value
+          };
+          if (isEdit) await window.DpNetAPI.adminUpdatePackage(pkg.id, payload);
+          else await window.DpNetAPI.adminCreatePackage(payload);
+          await loadAdminData(false);
+          closeModal();
+          showToast('Paket tersimpan.', 'success');
+        });
       });
     });
   }
@@ -836,21 +1160,23 @@
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     `, (body) => {
-      body.querySelector('#f-menu').addEventListener('submit', async (e) => {
+      body.querySelector('#f-menu').addEventListener('submit', (e) => {
         e.preventDefault();
-        const payload = {
-          name: body.querySelector('#am-n').value,
-          category: body.querySelector('#am-c').value,
-          price: Number(body.querySelector('#am-p').value),
-          stock: Number(body.querySelector('#am-s').value),
-          image: body.querySelector('#am-i').value,
-          description: body.querySelector('#am-d').value
-        };
-        if (isEdit) await window.DpNetAPI.adminUpdateMenu(item.id, payload);
-        else await window.DpNetAPI.adminCreateMenu(payload);
-        await loadAdminData(false);
-        closeModal();
-        showToast('Menu tersimpan.', 'success');
+        runAction(async () => {
+          const payload = {
+            name: body.querySelector('#am-n').value,
+            category: body.querySelector('#am-c').value,
+            price: Number(body.querySelector('#am-p').value),
+            stock: Number(body.querySelector('#am-s').value),
+            image: body.querySelector('#am-i').value,
+            description: body.querySelector('#am-d').value
+          };
+          if (isEdit) await window.DpNetAPI.adminUpdateMenu(item.id, payload);
+          else await window.DpNetAPI.adminCreateMenu(payload);
+          await loadAdminData(false);
+          closeModal();
+          showToast('Menu tersimpan.', 'success');
+        });
       });
     });
   }
@@ -866,15 +1192,17 @@
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     `, (body) => {
-      body.querySelector('#f-mbr').addEventListener('submit', async (e) => {
+      body.querySelector('#f-mbr').addEventListener('submit', (e) => {
         e.preventDefault();
-        await window.DpNetAPI.adminUpdateUser(m.id, {
-          points: Number(body.querySelector('#mp').value),
-          walletBalance: Number(body.querySelector('#mb').value)
+        runAction(async () => {
+          await window.DpNetAPI.adminUpdateUser(m.id, {
+            points: Number(body.querySelector('#mp').value),
+            walletBalance: Number(body.querySelector('#mb').value)
+          });
+          await loadAdminData(false);
+          closeModal();
+          showToast('Data member diperbarui.', 'success');
         });
-        await loadAdminData(false);
-        closeModal();
-        showToast('Data member diperbarui.', 'success');
       });
     });
   }
@@ -896,21 +1224,23 @@
         <button type="submit" class="btn btn-primary">Simpan</button>
       </form>
     `, (body) => {
-      body.querySelector('#f-prm').addEventListener('submit', async (e) => {
+      body.querySelector('#f-prm').addEventListener('submit', (e) => {
         e.preventDefault();
-        const payload = {
-          code: body.querySelector('#pc').value.trim().toUpperCase(),
-          discountPercent: Number(body.querySelector('#pd').value),
-          title: body.querySelector('#pt').value,
-          description: body.querySelector('#pds').value,
-          validUntil: body.querySelector('#pv').value,
-          active: body.querySelector('#pa').value === 'true'
-        };
-        if (isEdit) await window.DpNetAPI.adminUpdatePromo(p.id, payload);
-        else await window.DpNetAPI.adminCreatePromo(payload);
-        await loadAdminData(false);
-        closeModal();
-        showToast('Promo disimpan.', 'success');
+        runAction(async () => {
+          const payload = {
+            code: body.querySelector('#pc').value.trim().toUpperCase(),
+            discountPercent: Number(body.querySelector('#pd').value),
+            title: body.querySelector('#pt').value,
+            description: body.querySelector('#pds').value,
+            validUntil: body.querySelector('#pv').value,
+            active: body.querySelector('#pa').value === 'true'
+          };
+          if (isEdit) await window.DpNetAPI.adminUpdatePromo(p.id, payload);
+          else await window.DpNetAPI.adminCreatePromo(payload);
+          await loadAdminData(false);
+          closeModal();
+          showToast('Promo disimpan.', 'success');
+        });
       });
     });
   }

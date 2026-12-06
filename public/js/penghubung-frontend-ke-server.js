@@ -90,6 +90,11 @@ window.DpNetAPI = (function () {
     adminDeletePromo: (id) => request(`/api/admin/promos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     adminUpdateTransaction: (id, body) => request(`/api/admin/transactions/${encodeURIComponent(id)}`, { method: 'PUT', body }),
     adminUpdateSettings: (body) => request('/api/admin/settings', { method: 'PUT', body }),
-    adminDownloadReportCsv: () => downloadCsv('/api/admin/reports/csv', 'laporan-dp-net.csv')
+    adminDownloadReportCsv: (dateKey) => {
+      const hasDate = dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey);
+      const endpoint = hasDate ? `/api/admin/reports/csv?date=${encodeURIComponent(dateKey)}` : '/api/admin/reports/csv';
+      const filename = hasDate ? `laporan-dp-net-${dateKey}.csv` : 'laporan-dp-net-semua.csv';
+      return downloadCsv(endpoint, filename);
+    }
   };
 })();

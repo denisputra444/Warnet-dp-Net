@@ -1,4 +1,9 @@
+node_modules/
+.env
+.env.*
+.vercel
 data/*.tmp
 data/sesi-login-pengguna.json
 .DS_Store
 Thumbs.db
+

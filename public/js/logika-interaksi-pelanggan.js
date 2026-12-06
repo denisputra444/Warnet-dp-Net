@@ -29,7 +29,7 @@
     'Browsing / Tugas'
   ];
 
-  const ASSET_VERSION = '20261203v5';
+  const ASSET_VERSION = '20261206';
   function imgSrc(url) {
     if (!url || url.startsWith('data:') || url.includes('?')) return url || '';
     return `${url}?v=${ASSET_VERSION}`;
@@ -57,7 +57,8 @@
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      timeZone: 'Asia/Jakarta'
     });
   }
 
@@ -764,7 +765,7 @@
     }
 
     const availableSeats = seats.filter(s => s.status === 'Available');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = state.bootstrap.serverDateWib || new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
     openModal(`Booking ${seat.code}`, `
       <form id="form-booking" class="form-stack">
@@ -1294,10 +1295,14 @@
         `, (mBody) => {
           mBody.querySelector('#btn-abort-cancel-bkg').addEventListener('click', closeModal);
           mBody.querySelector('#btn-confirm-cancel-bkg').addEventListener('click', async () => {
-            await window.DpNetAPI.cancelBooking(bid);
-            await loadBootstrap(true);
-            closeModal();
-            showToast('Booking dibatalkan.', 'success');
+            try {
+              await window.DpNetAPI.cancelBooking(bid);
+              await loadBootstrap(true);
+              closeModal();
+              showToast('Booking dibatalkan.', 'success');
+            } catch (err) {
+              showToast(err.message || 'Gagal membatalkan booking.', 'error');
+            }
           });
         });
       }));

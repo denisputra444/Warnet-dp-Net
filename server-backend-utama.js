@@ -9,13 +9,51 @@ const os = require('os');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = path.join(__dirname, 'data');
+const LOCAL_DATA_DIR = path.join(__dirname, 'data');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = IS_SERVERLESS ? path.join(os.tmpdir(), 'dp-net-data') : LOCAL_DATA_DIR;
 const DB_FILE = path.join(DATA_DIR, 'database-warnet.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sesi-login-pengguna.json');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+if (IS_SERVERLESS && !fs.existsSync(DB_FILE)) {
+  const seedFile = path.join(LOCAL_DATA_DIR, 'database-warnet.json');
+  if (fs.existsSync(seedFile)) {
+    try { fs.copyFileSync(seedFile, DB_FILE); } catch {}
+  }
+}
+
+function getWibDateKey(input = Date.now()) {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function formatWibDateTime(input) {
+  if (!input) return '-';
+  const d = new Date(input);
+  if (Number.isNaN(d.getTime())) return String(input);
+  const wib = new Date(d.getTime() + WIB_OFFSET_MS);
+  const yyyy = wib.getUTCFullYear();
+  const mm = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(wib.getUTCDate()).padStart(2, '0');
+  const hh = String(wib.getUTCHours()).padStart(2, '0');
+  const mi = String(wib.getUTCMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi} WIB`;
+}
+
+function getRecordWibDate(record) {
+  if (!record) return '';
+  if (record.createdAt) {
+    const key = getWibDateKey(record.createdAt);
+    if (key) return key;
+  }
+  if (record.date && /^\d{4}-\d{2}-\d{2}$/.test(record.date)) return record.date;
+  return '';
 }
 
 // =========================================================================
@@ -43,9 +81,15 @@ function generateId(prefix) {
 }
 
 function atomicWriteJson(filePath, data) {
+  const serialized = JSON.stringify(data, null, 2);
   const tmpPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmpPath, filePath);
+  try {
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+    fs.writeFileSync(filePath, serialized, 'utf8');
+  }
 }
 
 const rateBuckets = new Map();
@@ -103,7 +147,7 @@ function destroySession(token) {
 // Domain Helpers & Initial Seed Database (dp-Net - Warnet Denis Putra)
 // =========================================================================
 function parseScheduledStartMs(dateStr, timeStr) {
-  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : new Date().toISOString().slice(0, 10);
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : getWibDateKey();
   const safeTime = /^\d{2}:\d{2}$/.test(timeStr) ? timeStr : '08:00';
   const parsed = Date.parse(`${safeDate}T${safeTime}:00+07:00`);
   if (Number.isNaN(parsed)) return Date.now();
@@ -119,7 +163,7 @@ function createInitialDb() {
       siteName: 'dp-Net',
       tagline: 'Warnet Denis Putra',
       operatingHours: '08:00 - 11:00 WIB',
-      address: 'Pasar Kita Pamulang, Jl. Pajajaran 1, Ruko R-2 No. 3, West Pamulang, Pamulang, South Tangerang City, Banten 15417',
+      address: 'Jl. Garuda No.1757, RT.5/RW.17, Serua, Kec. Ciputat, Kota Tangerang Selatan, Banten 15414',
       phone: '08889209319',
       whatsapp: '628889209319',
       whatsappMessage: 'Halo Admin dp-Net (Warnet Denis Putra), saya ingin booking PC atau main hari ini. Apakah ada seat tersedia?',
@@ -248,7 +292,7 @@ function createInitialDb() {
         seatCode: 'PC-02',
         zone: 'Reguler',
         game: 'Valorant',
-        date: new Date(now).toISOString().slice(0, 10),
+        date: getWibDateKey(now),
         startTime: '08:30',
         durationHours: 3,
         basePrice: 24000,
@@ -267,7 +311,7 @@ function createInitialDb() {
         seatCode: 'PC-03',
         zone: 'Reguler',
         game: 'Counter-Strike 2',
-        date: new Date(now).toISOString().slice(0, 10),
+        date: getWibDateKey(now),
         startTime: '08:00',
         durationHours: 2,
         basePrice: 16000,
@@ -476,8 +520,15 @@ function readBody(req) {
   });
 }
 
-function computeReports() {
-  const paidTx = db.transactions.filter(t => t.status === 'Paid');
+function computeReports(dateKey = 'ALL') {
+  const filterByDate = Boolean(dateKey && dateKey !== 'ALL');
+  const matchDate = (item) => !filterByDate || getRecordWibDate(item) === dateKey;
+
+  const scopedTransactions = db.transactions.filter(matchDate);
+  const scopedBookings = db.bookings.filter(matchDate);
+  const scopedOrders = db.orders.filter(matchDate);
+
+  const paidTx = scopedTransactions.filter(t => t.status === 'Paid');
   const totalRevenue = paidTx.reduce((s, t) => s + Number(t.amount || 0), 0);
   const byType = {
     'Booking Seat': 0,
@@ -494,18 +545,57 @@ function computeReports() {
     Booked: db.seats.filter(s => s.status === 'Booked').length,
     Maintenance: db.seats.filter(s => s.status === 'Maintenance').length
   };
-  const pendingVerifyCount = db.transactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending').length;
+  const pendingVerifyCount = scopedTransactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending').length;
+  const allPendingVerifyCount = db.transactions.filter(t => t.status === 'Waiting Verification' || t.status === 'Pending').length;
+  const allPendingOrdersCount = db.orders.filter(o => o.status === 'Pending' || o.status === 'Diproses').length;
   return {
+    dateKey: filterByDate ? dateKey : 'ALL',
     totalRevenue,
-    totalBookings: db.bookings.length,
-    activeBookings: db.bookings.filter(b => b.status === 'Booked' || b.status === 'Active').length,
-    totalOrders: db.orders.length,
-    pendingOrders: db.orders.filter(o => o.status === 'Pending' || o.status === 'Diproses').length,
+    paidTransactions: paidTx.length,
+    totalTransactions: scopedTransactions.length,
+    totalBookings: scopedBookings.length,
+    activeBookings: scopedBookings.filter(b => b.status === 'Booked' || b.status === 'Active').length,
+    totalOrders: scopedOrders.length,
+    pendingOrders: scopedOrders.filter(o => o.status === 'Pending' || o.status === 'Diproses').length,
     pendingVerifyCount,
+    allPendingVerifyCount,
+    allPendingOrdersCount,
     totalMembers: db.users.filter(u => u.role === 'customer').length,
     revenueByType: byType,
     seatSummary
   };
+}
+
+function computeDailyHistory() {
+  const todayWib = getWibDateKey();
+  const dateSet = new Set([todayWib]);
+  for (const t of db.transactions) {
+    const k = getRecordWibDate(t);
+    if (k) dateSet.add(k);
+  }
+  for (const b of db.bookings) {
+    const k = getRecordWibDate(b);
+    if (k) dateSet.add(k);
+  }
+  for (const o of db.orders) {
+    const k = getRecordWibDate(o);
+    if (k) dateSet.add(k);
+  }
+
+  return [...dateSet]
+    .sort((a, b) => b.localeCompare(a))
+    .map(date => {
+      const r = computeReports(date);
+      return {
+        date,
+        revenue: r.totalRevenue,
+        paidTransactions: r.paidTransactions,
+        totalTransactions: r.totalTransactions,
+        bookingsCount: r.totalBookings,
+        ordersCount: r.totalOrders,
+        revenueByType: r.revenueByType
+      };
+    });
 }
 
 function applyPaidTransactionEffects(tx) {
@@ -543,7 +633,7 @@ function applyPaidTransactionEffects(tx) {
   }
 }
 
-async function handleApi(req, res, pathname) {
+async function handleApi(req, res, pathname, parsedUrl) {
   syncAutomaticSeatTimers();
   const method = req.method;
   const user = getAuthUser(req);
@@ -551,13 +641,15 @@ async function handleApi(req, res, pathname) {
 
   // Bootstrap endpoint
   if (pathname === '/api/bootstrap' && method === 'GET') {
+    const todayWib = getWibDateKey();
     const payload = {
       serverTime: new Date().toISOString(),
+      serverDateWib: todayWib,
       settings: db.settings,
       seats: db.seats,
       packages: db.packages,
       menu: db.menu,
-      promos: db.promos.filter(p => p.active),
+      promos: db.promos.filter(p => p.active && (!p.validUntil || p.validUntil >= todayWib)),
       user: sanitizeUser(user)
     };
     if (user) {
@@ -566,13 +658,16 @@ async function handleApi(req, res, pathname) {
       payload.myTransactions = db.transactions.filter(t => t.userId === user.id);
       if (user.role === 'admin') {
         payload.admin = {
+          todayDateWib: todayWib,
           bookings: db.bookings,
           orders: db.orders,
           transactions: db.transactions,
           users: db.users.map(sanitizeUser),
           promos: db.promos,
           resetRequests: db.resetRequests || [],
-          reports: computeReports()
+          reports: computeReports(todayWib),
+          allTimeReports: computeReports('ALL'),
+          dailyHistory: computeDailyHistory()
         };
       }
     }
@@ -726,7 +821,7 @@ async function handleApi(req, res, pathname) {
     }
     const durationHours = Math.max(1, Math.min(12, Number(body.durationHours || 1)));
     const game = String(body.game || 'Browsing / Umum').trim();
-    const date = String(body.date || new Date().toISOString().slice(0, 10));
+    const date = String(body.date || getWibDateKey());
     const startTime = String(body.startTime || '08:00');
     const playNow = Boolean(body.playNow);
     let paymentMethod = String(body.paymentMethod || 'qris');
@@ -760,7 +855,8 @@ async function handleApi(req, res, pathname) {
     } else {
       let promoDisc = 0;
       if (promoCode) {
-        const promo = db.promos.find(p => p.code.toUpperCase() === promoCode && p.active);
+        const todayWib = getWibDateKey();
+        const promo = db.promos.find(p => p.code.toUpperCase() === promoCode && p.active && (!p.validUntil || p.validUntil >= todayWib));
         if (promo) {
           promoDisc = Math.round(basePrice * (promo.discountPercent / 100));
         }
@@ -1141,6 +1237,19 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, { booking: target });
       }
       if (method === 'DELETE') {
+        const removed = db.bookings[idx];
+        if (removed && (removed.status === 'Booked' || removed.status === 'Active')) {
+          const seat = db.seats.find(s => s.id === removed.seatId);
+          if (seat && seat.currentUser === removed.userName) {
+            seat.status = 'Available';
+            seat.currentUser = '';
+            seat.currentGame = '';
+            seat.startedAt = null;
+            seat.endsAt = null;
+            seat.totalMinutes = 0;
+            seat.autoActivateAtStart = false;
+          }
+        }
         db.bookings.splice(idx, 1);
         saveDb();
         return sendJson(res, 200, { ok: true });
@@ -1318,6 +1427,39 @@ async function handleApi(req, res, pathname) {
         tx.paidAt = new Date().toISOString();
         tx.verifiedBy = user.username;
         applyPaidTransactionEffects(tx);
+      } else if (tx.status === 'Rejected') {
+        tx.rejectedAt = new Date().toISOString();
+        tx.verifiedBy = user.username;
+        if (tx.type === 'Booking Seat') {
+          const booking = db.bookings.find(x => x.id === tx.referenceId);
+          if (booking && booking.status !== 'Completed') {
+            booking.paymentStatus = 'Rejected';
+            booking.status = 'Cancelled';
+            const seat = db.seats.find(s => s.id === booking.seatId);
+            if (seat && seat.currentUser === booking.userName) {
+              seat.status = 'Available';
+              seat.currentUser = '';
+              seat.currentGame = '';
+              seat.startedAt = null;
+              seat.endsAt = null;
+              seat.totalMinutes = 0;
+              seat.autoActivateAtStart = false;
+            }
+          }
+        } else if (tx.type === 'Order Kantin') {
+          const order = db.orders.find(x => x.id === tx.referenceId);
+          if (order) {
+            order.paymentStatus = 'Rejected';
+            order.status = 'Dibatalkan';
+            if (!order.stockRestored && Array.isArray(order.items)) {
+              for (const it of order.items) {
+                const m = db.menu.find(x => x.id === it.menuId);
+                if (m) m.stock = Number(m.stock || 0) + Number(it.qty || 0);
+              }
+              order.stockRestored = true;
+            }
+          }
+        }
       }
       saveDb();
       return sendJson(res, 200, { transaction: tx });
@@ -1341,10 +1483,19 @@ async function handleApi(req, res, pathname) {
     }
 
     if (pathname === '/api/admin/reports/csv' && method === 'GET') {
-      const header = 'ID Transaksi,Tanggal,Pelanggan,Jenis,Keterangan,Metode,Status,Nominal\n';
-      const rows = db.transactions.map(t => [
+      const rawDate = parsedUrl ? String(parsedUrl.searchParams.get('date') || '').trim() : '';
+      const isDateFiltered = /^\d{4}-\d{2}-\d{2}$/.test(rawDate);
+      const filteredTx = isDateFiltered
+        ? db.transactions.filter(t => getRecordWibDate(t) === rawDate)
+        : db.transactions;
+      const totalPaid = filteredTx
+        .filter(t => t.status === 'Paid')
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+
+      const header = '\uFEFFID Transaksi,Waktu (WIB),Pelanggan,Jenis,Keterangan,Metode,Status,Nominal\n';
+      const rows = filteredTx.map(t => [
         t.id,
-        t.createdAt,
+        `"${formatWibDateTime(t.createdAt)}"`,
         `"${String(t.userName || '').replace(/"/g, '""')}"`,
         `"${String(t.type || '').replace(/"/g, '""')}"`,
         `"${String(t.description || '').replace(/"/g, '""')}"`,
@@ -1352,11 +1503,14 @@ async function handleApi(req, res, pathname) {
         t.status,
         t.amount
       ].join(',')).join('\n');
+      const footer = `\nTOTAL PENDAPATAN LUNAS,,,,,,,${totalPaid}\n`;
+      const filename = isDateFiltered ? `laporan-dp-net-${rawDate}.csv` : 'laporan-dp-net-semua.csv';
+
       res.writeHead(200, Object.assign({
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="laporan-dp-net.csv"'
+        'Content-Disposition': `attachment; filename="${filename}"`
       }, SECURITY_HEADERS));
-      return res.end(header + rows);
+      return res.end(header + rows + footer);
     }
   }
 
@@ -1389,6 +1543,11 @@ function serveStatic(req, res, pathname) {
 
   fs.stat(fullPath, (err, stats) => {
     if (err || !stats.isFile()) {
+      const extMissing = path.extname(safePath).toLowerCase();
+      if (extMissing && extMissing !== '.html') {
+        res.writeHead(404, SECURITY_HEADERS);
+        return res.end('Not Found');
+      }
       const indexFile = path.join(PUBLIC_DIR, 'struktur-dasar-halaman-utama.html');
       fs.readFile(indexFile, (e2, content) => {
         if (e2) {
@@ -1412,15 +1571,21 @@ function serveStatic(req, res, pathname) {
 loadDb();
 loadSessions();
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsed.pathname || '/';
   try {
     if (pathname === '/health' && req.method === 'GET') {
-      return sendJson(res, 200, { status: 'ok', brand: 'dp-Net', uptimeSec: Math.round(process.uptime()), timestamp: new Date().toISOString() });
+      return sendJson(res, 200, {
+        status: 'ok',
+        brand: 'dp-Net',
+        serverDateWib: getWibDateKey(),
+        uptimeSec: Math.round(process.uptime()),
+        timestamp: new Date().toISOString()
+      });
     }
     if (pathname.startsWith('/api/')) {
-      await handleApi(req, res, pathname);
+      await handleApi(req, res, pathname, parsed);
     } else {
       serveStatic(req, res, pathname);
     }
@@ -1428,7 +1593,7 @@ const server = http.createServer(async (req, res) => {
     console.error('[dp-Net Error]', err);
     sendJson(res, 500, { error: err.message || 'Terjadi kesalahan pada server.' });
   }
-});
+}
 
 function getLocalLanIp() {
   const nets = os.networkInterfaces();
@@ -1440,13 +1605,18 @@ function getLocalLanIp() {
   return null;
 }
 
-server.listen(PORT, HOST, () => {
-  const lanIp = getLocalLanIp();
-  console.log('dp-Net (Warnet Denis Putra) Server aktif:');
-  console.log(`  PC Web     : http://localhost:${PORT}`);
-  console.log(`  Admin Web  : http://localhost:${PORT}/admin`);
-  console.log(`  Health     : http://localhost:${PORT}/health`);
-  if (lanIp) {
-    console.log(`  Mobile Web : http://${lanIp}:${PORT} (buka di HP pada Wi-Fi yang sama)`);
-  }
-});
+if (require.main === module) {
+  const server = http.createServer(requestHandler);
+  server.listen(PORT, HOST, () => {
+    const lanIp = getLocalLanIp();
+    console.log('dp-Net (Warnet Denis Putra) Server aktif:');
+    console.log(`  PC Web     : http://localhost:${PORT}`);
+    console.log(`  Admin Web  : http://localhost:${PORT}/admin`);
+    console.log(`  Health     : http://localhost:${PORT}/health`);
+    if (lanIp) {
+      console.log(`  Mobile Web : http://${lanIp}:${PORT} (buka di HP pada Wi-Fi yang sama)`);
+    }
+  });
+}
+
+module.exports = requestHandler;
